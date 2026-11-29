@@ -125,8 +125,13 @@ def test_unknown_field_edit_is_rejected(client):
 
 
 def _ready_brief(client):
+    """Extracted, with every inferred field confirmed by the analyst (so no review flag)."""
     bid = make_brief(client).json()["id"]
     client.post(f"/v1/briefs/{bid}/extract", headers=ANALYST)
+    fields = client.get(f"/v1/briefs/{bid}", headers=ANALYST).json()["latest_revision"]["fields"]
+    inferred = {k: v["value"] for k, v in fields.items() if v.get("status") == "inferred"}
+    if inferred:
+        client.patch(f"/v1/briefs/{bid}/requirements", json={"fields": inferred}, headers=ANALYST)
     return bid
 
 
@@ -171,6 +176,7 @@ def test_uat_a09_audit_trail_reconstructs_the_sequence(client):
         ("ana.sales", "brief.created"),
         ("budi.analyst", "requirements.extracted"),
         ("budi.analyst", "brief.status_changed"),
+        ("budi.analyst", "requirements.edited"),  # analyst confirms the inferred sector
         ("budi.analyst", "brief.status_changed"),
     ]
     statuses = [e["after"]["status"] for e in events if e["action"] == "brief.status_changed"]

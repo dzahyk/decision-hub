@@ -248,8 +248,8 @@ def _check_daily_budget(db: Session, provider: ExtractionProvider) -> None:
     if Decimal(spent) >= Decimal(str(cap)):
         raise WorkflowError(
             "llm_budget_exhausted",
-            f"today's extraction budget (${cap:.2f}) is used up; fill the fields manually or "
-            "raise DH_LLM_DAILY_BUDGET_USD",
+            f"today's AI extraction budget (${cap:.2f}) is used up; fill the fields manually, "
+            "or an admin can raise the daily budget",
             http_status=429,
         )
 
@@ -463,6 +463,15 @@ def edit_requirements(
 # ------------------------------------------------------------------ pricing (A-FR-06/07)
 
 
+def unconfirmed_inferred_fields(rev: RequirementRevision) -> list[str]:
+    """Fields whose value was inferred, not stated in the brief, and not yet confirmed by an
+    analyst. An analyst's correction or confirmation stores the field as "edited"."""
+    return [
+        name for name in REQUIRED_FIELDS
+        if (rev.fields.get(name) or {}).get("status") == "inferred"
+    ]
+
+
 def active_rate_card(db: Session) -> RateCard:
     card = db.scalar(select(RateCard).where(RateCard.is_active.is_(True)))
     if not card:
@@ -496,6 +505,7 @@ def create_quote(
             card.payload,
             discount_pct=discount_pct,
             reference_date=brief.received_at.date(),
+            unconfirmed_fields=unconfirmed_inferred_fields(rev),
         )
     except PricingInputError as exc:
         raise WorkflowError("invalid_pricing_input", str(exc), http_status=422) from exc

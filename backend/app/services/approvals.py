@@ -39,6 +39,7 @@ from app.services.briefs import (
     latest_quote,
     lock_brief,
     set_brief_status,
+    unconfirmed_inferred_fields,
 )
 
 MIN_REASON = 5
@@ -287,9 +288,16 @@ def replay_quote(db: Session, quote: Quote) -> dict[str, Any]:
     brief = db.get(Brief, quote.brief_id)
     requirement = db.get(RequirementRevision, quote.requirement_revision_id)
     card = db.get(RateCard, quote.rate_card_version)
+    # Quotes priced before the unconfirmed-inferred flag existed are replayed without it, so
+    # history still matches; newer quotes are replayed with the same fields that raised it.
+    stored_codes = {f.get("code") for f in quote.pricing.get("flags", [])}
+    unconfirmed = (
+        unconfirmed_inferred_fields(requirement) if "unconfirmed_inferred" in stored_codes else ()
+    )
     recomputed = price_requirement(
         requirement.validation["normalized"], card.payload,
         discount_pct=quote.discount_pct, reference_date=brief.received_at.date(),
+        unconfirmed_fields=unconfirmed,
     ).model_dump()
     return {
         "quote_id": str(quote.id),

@@ -8,6 +8,7 @@ The LLM never reaches this module.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
@@ -15,6 +16,17 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 CENT = Decimal("0.01")
+
+# Human-readable names for requirement fields, used in flag messages.
+FIELD_LABELS = {
+    "client_sector": "client sector",
+    "campaign_objective": "campaign objective",
+    "audience": "audience",
+    "geo": "regions",
+    "deliverables": "deliverables",
+    "budget": "budget",
+    "timeline": "timeline",
+}
 
 # Simulated, versioned rate card. Numbers are portfolio fixtures, not any company's prices.
 RATE_CARD_V1: dict[str, Any] = {
@@ -76,6 +88,7 @@ class Flag(BaseModel):
         "out_of_catalog",
         "capacity_exceeded",
         "over_budget",
+        "unconfirmed_inferred",
     ]
     message: str
     # who must act before the quote can be finalized; "info" blocks nothing
@@ -135,8 +148,13 @@ def price_requirement(
     *,
     discount_pct: Decimal | str | int = 0,
     reference_date: date,
+    unconfirmed_fields: Sequence[str] = (),
 ) -> PricingResult:
-    """Price a normalized requirement (output of validate_requirement().normalized)."""
+    """Price a normalized requirement (output of validate_requirement().normalized).
+
+    `unconfirmed_fields` names requirement fields whose value was inferred rather than stated in
+    the brief and that no analyst has confirmed yet. They do not change the price; they add a
+    manager flag, so the approver has to give a reason or an analyst confirms the field first."""
     discount = _d(discount_pct)
     if discount < 0 or discount > _d(rate_card["max_discount_pct"]):
         raise PricingInputError(
@@ -239,6 +257,16 @@ def price_requirement(
                 code="over_budget",
                 message=f"net price {_money(net_total)} exceeds client budget {_money(budget)}",
                 requires="info",
+            )
+        )
+
+    if unconfirmed_fields:
+        names = ", ".join(FIELD_LABELS.get(f, f.replace("_", " ")) for f in unconfirmed_fields)
+        flags.append(
+            Flag(
+                code="unconfirmed_inferred",
+                message=f"inferred, not yet confirmed by an analyst: {names}",
+                requires="manager",
             )
         )
 

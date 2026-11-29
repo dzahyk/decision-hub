@@ -20,11 +20,22 @@ SALES, ANALYST, MANAGER = as_user("ana.sales"), as_user("budi.analyst"), as_user
 OPS, ADMIN, AUDITOR = as_user("dewi.ops"), as_user("eko.admin"), as_user("fajar.auditor")
 
 
-def priced(client, discount="0", text=EN):
+def confirm_inferred(client, bid):
+    """The analyst confirms every inferred field as it stands (stored as "edited")."""
+    fields = client.get(f"/v1/briefs/{bid}", headers=ANALYST).json()["latest_revision"]["fields"]
+    inferred = {k: v["value"] for k, v in fields.items() if v.get("status") == "inferred"}
+    if inferred:
+        r = client.patch(f"/v1/briefs/{bid}/requirements", json={"fields": inferred}, headers=ANALYST)
+        assert r.status_code == 200, r.text
+
+
+def priced(client, discount="0", text=EN, confirm=True):
     bid = client.post(
         "/v1/briefs", json={"title": "Acme Q1", "raw_text": text}, headers=SALES
     ).json()["id"]
     client.post(f"/v1/briefs/{bid}/extract", headers=ANALYST)
+    if confirm:
+        confirm_inferred(client, bid)
     q = client.post(f"/v1/briefs/{bid}/quotes", json={"discount_pct": discount}, headers=ANALYST)
     assert q.status_code == 201, q.text
     return bid, q.json()
@@ -43,6 +54,29 @@ def finalize(client, qid, key="fin-1", who=ANALYST):
     if key:
         headers["Idempotency-Key"] = key
     return client.post(f"/v1/quotes/{qid}/finalize", headers=headers)
+
+
+# ------------------------------------------------------------------ inferred fields need a person
+
+
+def test_unconfirmed_inferred_field_flags_the_quote_for_the_manager(client):
+    # The EN brief says "SaaS"; the sector "technology" is inferred, not stated.
+    _, q = priced(client, confirm=False)
+    flags = q["pricing"]["flags"]
+    assert [f["code"] for f in flags] == ["unconfirmed_inferred"]
+    assert flags[0]["requires"] == "manager" and "client sector" in flags[0]["message"]
+    assert q["net_total"] == "102300.00"  # the flag never changes the price
+    r = decide(client, q)
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "reason_required"
+    assert decide(client, q, reason="Sector checked with sales by phone").status_code == 200
+    replay = client.get(f"/v1/quotes/{q['id']}/replay", headers=ANALYST).json()
+    assert replay["matches"] is True
+
+
+def test_confirming_inferred_fields_clears_the_flag(client):
+    _, q = priced(client)  # analyst confirms the inferred sector before pricing
+    assert q["pricing"]["flags"] == []
+    assert decide(client, q).status_code == 200
 
 
 # ------------------------------------------------------------------ sessions (A-NFR-01)
@@ -227,7 +261,8 @@ def test_uat_a12_exports_cite_revisions_and_final_hash_matches(client):
     _, q = priced(client)
     draft = client.get(f"/v1/quotes/{q['id']}/proposal", headers=ANALYST)
     assert "DRAFT" in draft.text and "rate card 2026.11-v1" in draft.text
-    assert f"Quote r{q['revision']}" in draft.text and "requirements r1" in draft.text
+    # r2: the revision in which the analyst confirmed the inferred sector
+    assert f"Quote r{q['revision']}" in draft.text and "requirements r2" in draft.text
     assert draft.headers["content-security-policy"].startswith("default-src 'none'")
     decide(client, q)
     final = finalize(client, q["id"]).json()["review"]["final"]
