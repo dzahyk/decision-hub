@@ -17,9 +17,10 @@ cost guards and a 60-case evaluation set. Phase 5 added the Overview dashboard, 
 accessibility tests, CI and a single-container Docker image. Phase 6 added the public product page at `/welcome`
 and real-UI screenshots. Build history: [docs/PLAN.md](docs/PLAN.md).
 
-**Demo video (1:54, captions, no audio):** [watch it on the case study](https://dzahyk.github.io/case-decision-hub.html#demo-video).
-It is recorded from the app running locally in public-demo mode with one live Claude call; the numbers in its captions
-(latency, tokens, cost) are read from the screen during that run. See [Recorded demo](#recorded-demo).
+**Demo video (1:56, captions, no audio):** [watch it on the case study](https://dzahyk.github.io/case-decision-hub.html#demo-video).
+An intro, then one request in six steps (Sales submits, Analyst extracts with one live Claude call, checks the fields,
+code prices it, Manager approves, Analyst finalizes), recorded from the app running locally in public-demo mode.
+See [Recorded demo](#recorded-demo).
 
 All data is synthetic. Rate card numbers are portfolio fixtures, not real prices.
 
@@ -158,7 +159,7 @@ Tests: `backend/tests/test_public_demo.py`.
 
 ## Recorded demo
 
-`frontend/scripts/record-demo.mjs` drives the real UI with Playwright and records a captioned video. It reads the
+`frontend/scripts/record-demo.mjs` drives the real UI with Playwright and records the captioned intro + how-to video. It reads the
 screen at every step and words each caption from what is there; it stops if the extraction was not answered by
 Claude, so the video cannot claim a Claude call that did not happen. Run it against a fresh public-demo instance
 with the Claude provider:
