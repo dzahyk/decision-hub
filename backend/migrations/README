@@ -1,1 +1,2 @@
-Generic single-database configuration.
+Alembic migrations for Decision Hub. From backend/: uv run alembic upgrade head.
+The database URL comes from DH_DATABASE_URL (app/config.py); env.py reads it, not alembic.ini.

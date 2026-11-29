@@ -188,11 +188,11 @@ export default function Overview() {
                 <span className="muted">Personal data sent to the model</span><span>{evalRun.pii_leaks} leak(s)</span>
               </div>
               {evalRun.provider === "mock" && (
-                <p className="hint">This baseline is the rule-based mock, not an LLM. Run the Claude evaluation to compare.</p>
+                <p className="hint">This baseline is the rule-based mock, not an LLM. The Claude results are in the README.</p>
               )}
               <p className="hint mono">{evalRun.file}</p>
             </div>
-          ) : <div className="empty"><span>No evaluation run yet. Run <code>python -m app.eval.run</code>.</span></div>}
+          ) : <div className="empty"><span>No evaluation report on this server yet.</span></div>}
         </section>
       </div>
       <p className="hint" style={{ marginTop: 16 }}>

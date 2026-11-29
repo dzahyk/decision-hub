@@ -7,15 +7,18 @@ import "./landing.css";
 const STATIC = import.meta.env.MODE === "pages";
 const BASE = import.meta.env.BASE_URL; // "/" in the app, "/decision-hub/" on Pages
 const REPO = "https://github.com/dzahyk/decision-hub";
+// URL of the hosted app, set at build time for the Pages copy (empty = not hosted).
+const DEMO_URL = import.meta.env.VITE_DEMO_URL as string | undefined;
 
 function DemoLink({ className, children }: { className: string; children: ReactNode }) {
-  return STATIC
-    ? <a className={className} href={REPO}>View the source</a>
-    : <Link className={className} to="/">{children}</Link>;
+  if (!STATIC) return <Link className={className} to="/">{children}</Link>;
+  return DEMO_URL
+    ? <a className={className} href={DEMO_URL}>{children}</a>
+    : <a className={className} href={REPO}>View the source</a>;
 }
 
-// Public product page (spec §02/§03): cinematic hero, then the mechanism shown with real UI.
-// Every number here is a measured result recorded in the repo — nothing illustrative.
+// Public product page: a hero with the sample brief beside its real quote, then the mechanism
+// shown with real UI. Every number here is a measured result recorded in the repo.
 
 const STEPS = [
   {
@@ -28,7 +31,7 @@ const STEPS = [
   {
     n: "02",
     title: "AI suggests fields — and has to show its source",
-    body: "Each value carries the exact sentence it came from. A quote that isn't in the brief is downgraded to “verify”. Names, emails and phone numbers are replaced before anything reaches a model.",
+    body: "Each value carries the exact sentence it came from. A quote that isn't in the brief is downgraded to “verify”. Emails, phone numbers, ID numbers and names given as a contact (“PIC: Budi”) are replaced before anything reaches a model.",
     shot: "fields",
     alt: "Structured fields, each with a status chip and the quoted sentence from the brief highlighted",
   },
@@ -59,11 +62,11 @@ const NEVER = [
   ["Set or change a price", "Pricing is code on a versioned rate card. The model's output schema has no price field."],
   ["Approve anything", "Decisions are manager-only, tied to one revision, and blocked for the requester."],
   ["Invent a source", "Every “found” value must quote text that exists in the brief, checked twice."],
-  ["See personal data", "Emails, phones, ID numbers and named contacts are redacted before any call."],
+  ["See contact details", "Emails, phone numbers, ID numbers and names given as a contact (“PIC: Budi”) are replaced before any call. A name with no such cue can still get through; that gap is documented."],
 ];
 
 const EVIDENCE = [
-  ["101", "backend tests, incl. a hand-checked pricing oracle"],
+  ["110", "backend tests, incl. a hand-checked pricing oracle"],
   ["5 / 5", "browser journeys passing, with WCAG 2.2 AA scans"],
   ["60", "labelled synthetic briefs in the evaluation set"],
   ["99.8%", "fields exactly right with Claude Opus 5.5 on those 60 briefs (rule baseline 96.7%); one set, labelled by the author"],
@@ -127,7 +130,7 @@ export default function Landing() {
                   <tr><th scope="row"><i>4</i>Client budget</th><td>$120,000.00</td></tr>
                 </tbody>
               </table>
-              <p className="lp-quote-note"><i>1</i>Sector “technology” is inferred, so an analyst confirms it before approval.</p>
+              <p className="lp-quote-note"><i>1</i>Sector “technology” is inferred, not stated. Until an analyst confirms it, the quote carries a manager review flag.</p>
             </div>
             <figcaption>
               Real output of the app’s rule-based extractor and pricing engine on its own sample brief.

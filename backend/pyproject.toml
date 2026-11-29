@@ -1,6 +1,6 @@
 [project]
 name = "decision-hub"
-version = "0.1.0"
+version = "0.6.0"
 description = "B2B AI Decision & Automation Hub — Deal Desk MVP backend"
 requires-python = ">=3.12,<3.13"
 dependencies = [

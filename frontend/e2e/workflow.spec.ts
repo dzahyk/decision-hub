@@ -22,7 +22,7 @@ test("happy path: brief -> extraction -> quote -> approval -> final proposal", a
   await as(page, "ana.sales");
 
   // Sales submits a brief
-  await page.getByRole("button", { name: "New brief" }).first().click();
+  await page.getByRole("button", { name: "New request" }).first().click();
   await page.getByRole("button", { name: "Complete brief (EN)" }).click();
   await page.getByRole("button", { name: "Create request" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Northwind Cloud — Q1 demand gen");
@@ -34,6 +34,11 @@ test("happy path: brief -> extraction -> quote -> approval -> final proposal", a
   await page.getByRole("button", { name: "Run extraction" }).click();
   await expect(page.getByText("All required fields valid")).toBeVisible();
   await expect(page.getByText("mock rules (not an LLM)").first()).toBeVisible();
+  // "SaaS" only implies the sector, so the analyst confirms it; otherwise the quote would carry
+  // a manager review flag for an unconfirmed inferred field.
+  await page.getByRole("button", { name: "Correct" }).first().click();
+  await page.getByRole("button", { name: "Save as new revision" }).click();
+  await expect(page.getByText("Edited by analyst").first()).toBeVisible();
   await page.getByRole("button", { name: "Calculate quote" }).click();
   await expect(page.getByText("$102,300.00").first()).toBeVisible(); // hand-checked oracle value
   await expect(page.getByText("Awaiting approval").first()).toBeVisible();
@@ -64,7 +69,7 @@ test("happy path: brief -> extraction -> quote -> approval -> final proposal", a
 test("incomplete brief is blocked from pricing and explains what is missing", async ({ page }) => {
   await page.goto("/");
   await as(page, "budi.analyst");
-  await page.getByRole("button", { name: "New brief" }).first().click();
+  await page.getByRole("button", { name: "New request" }).first().click();
   await page.getByRole("button", { name: "Incomplete brief" }).click();
   await page.getByRole("button", { name: "Create request" }).click();
   await page.getByRole("button", { name: "Run extraction" }).click();

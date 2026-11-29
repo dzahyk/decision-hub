@@ -38,11 +38,11 @@ proposal. **AI suggests fields, code decides the price, a person decides the out
 | Feature | What it does | How it works |
 |---|---|---|
 | **Brief intake** | Sales pastes a brief; it becomes a tracked request. | `POST /v1/briefs` with an `Idempotency-Key`, so a repeat returns the same request. Stored in PostgreSQL. |
-| **Structured extraction with sources** | Reads the brief into seven requirement fields: sector, objective, audience, regions, deliverables, budget, timeline. Every value quotes its source sentence; guesses are labelled "Inferred, check" and missing values stay missing. | An extractor interface with two providers: a labelled rule-based mock (default) and a Claude adapter, evaluated live on the 60-case set (see Evaluation). The model output has no price or approval field. Personal data is replaced with placeholders before any model call. |
+| **Structured extraction with sources** | Reads the brief into seven requirement fields: sector, objective, audience, regions, deliverables, budget, timeline. Every value quotes its source sentence; guesses are labelled "Inferred, check" and missing values stay missing. | An extractor interface with two providers: a labelled rule-based mock (default) and a Claude adapter, evaluated live on the 60-case set (see Evaluation). The model output has no price or approval field. Emails, phone numbers, ID numbers and names given as a contact ("PIC: Budi") are replaced with placeholders before any model call; a name with no such cue is not detected (a documented limit). |
 | **Correction as new revisions** | An analyst fixes or confirms fields. | Each correction creates a new `requirement_revisions` row; nothing is overwritten. |
-| **Deterministic pricing and policy flags** | Prices the quote and flags what needs a person, e.g. a discount above 10% needs manager review. | Plain code over a versioned rate card (regional rates, volume, discount, delivery cost, margin). The same input always gives the same price. |
+| **Deterministic pricing and policy flags** | Prices the quote and flags what needs a person, e.g. a discount above 10%, or a field the extractor inferred that no analyst has confirmed yet, needs manager review. | Plain code over a versioned rate card (regional rates, volume, discount, delivery cost, margin). The same input always gives the same price. |
 | **Operations feasibility** | Operations confirms whether off-catalog work can be delivered. | Flagged quotes go to operations before they reach approval. |
-| **Role-based approval** | A manager approves or rejects one exact quote revision, with a reason when a flag applies. | Five roles (sales, analyst, operations, manager, auditor) with server-signed HttpOnly sessions. Whoever created a request cannot approve it. |
+| **Role-based approval** | A manager approves or rejects one exact quote revision, with a reason when a flag applies. | Five workflow roles (sales, analyst, operations, manager, auditor), plus an admin persona for rate cards and notification delivery that the public demo does not offer, with server-signed HttpOnly sessions. Whoever created a request cannot approve it. |
 | **Final proposal and audit trail** | Issues the proposal once, sends a mock email and CRM update, and records every step. | Exactly-once finalization; every state change is written to `audit_events`, which the Overview and the workflow monitor read from. |
 
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (layers, rules the code enforces, pricing formula),
@@ -82,6 +82,9 @@ set `DH_DEMO_MODE=false` and `DH_SESSION_SECRET` for anything holding real data.
 | `DH_LLM_EFFORT` | `medium` | `low`…`max`; tune with the eval set |
 | `DH_LLM_MAX_TOKENS` / `DH_LLM_TIMEOUT_S` | `16000` / `90` | Per-call output cap and timeout |
 | `DH_LLM_DAILY_BUDGET_USD` | `5.0` | Paid extraction stops for the day at this spend (0 = off) |
+| `DH_PUBLIC_DEMO` | `false` | Hosted demo shared by strangers: see [Public demo](#public-demo) |
+| `DH_DEMO_CLAUDE_PER_VISITOR` | `3` | Public demo: Claude extractions per visitor (client IP) per 24 h, then the rule-based extractor |
+| `DH_DEMO_RESET_HOURS` | `12` | Public demo: reset the data to the sample requests this often (0 = only on start) |
 
 ## Tests
 
@@ -93,7 +96,7 @@ Run from the repo root. Backend tests use the `decision_hub_test` database from 
 (cd frontend && pnpm typecheck)
 ```
 
-101 backend tests: pricing oracle (hand-computed), validation, extractor, sessions, approvals,
+110 backend tests: pricing oracle (hand-computed), validation, extractor, sessions, approvals,
 concurrent finalize, outbox fault injection and rate card replay — named after the spec's UAT IDs,
 run against a real Postgres test DB through the real migrations.
 
@@ -134,6 +137,20 @@ docker compose up --build          # app + Postgres on http://localhost:8000
 The image builds the frontend, serves it from FastAPI, runs migrations and the idempotent demo seed on start,
 and runs as a non-root user. On a host, set `DH_DATABASE_URL`, a long random `DH_SESSION_SECRET`, and keep
 `DH_COOKIE_SECURE=true` (the image default). Leave `DH_DEMO_MODE=true` only for the public portfolio demo.
+
+## Public demo
+
+With `DH_PUBLIC_DEMO=true` (set in `render.yaml`) the app assumes strangers share one database and one API budget:
+
+- The admin persona is not offered and admin endpoints are closed, so no visitor can publish a rate card for everyone.
+- Each visitor gets a few Claude extractions a day; after that, or once the global daily budget is spent, extraction
+  falls back to the rule-based extractor, and the revision is labelled "mock rules (not an LLM)".
+- The data is reset on start and every `DH_DEMO_RESET_HOURS` to five sample requests in different states (one to
+  process from scratch, a bilingual one, an incomplete one, a flagged quote awaiting the manager, and a final proposal),
+  built through the same services as the API so their audit trails are real.
+- A first-time visitor is shown the product page before the inbox.
+
+Tests: `backend/tests/test_public_demo.py`.
 
 ## Evaluation (A-FR-15)
 
@@ -183,7 +200,7 @@ no second labeller. The one invented value is why analyst review stays mandatory
 
 **How AI is used here.** I use an AI coding assistant to speed up execution, so that my time goes to the parts that need
 judgement: what to build, where the model must stop, and how to measure it. Decisions stay with me and are checked by
-evidence rather than trust. The model has no price or approval field by design; the 101 backend tests, 5 browser journeys
+evidence rather than trust. The model has no price or approval field by design; the 110 backend tests, 5 browser journeys
 and the 60-case evaluation decide whether a change is accepted.
 
 ## Docs

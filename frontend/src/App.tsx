@@ -58,11 +58,20 @@ export function ErrorBanner({ error, onRetry }: { error: unknown; onRetry?: () =
   );
 }
 
+function seenWelcome(): boolean {
+  try { return localStorage.getItem("dh.seenWelcome") === "1"; } catch { return true; }
+}
+function markWelcomeSeen() {
+  try { localStorage.setItem("dh.seenWelcome", "1"); } catch { /* storage may be blocked */ }
+}
+
 export default function App() {
   const [users, setUsers] = useState<User[]>([]);
   const [me, setMe] = useState<User | null>(null);
   const [authError, setAuthError] = useState<ApiError | null>(null);
   const [provider, setProvider] = useState<string | null>(null);
+  const [claudeLeft, setClaudeLeft] = useState<number | null>(null);
+  const navigate = useNavigate();
 
   // Resume the cookie session; in demo mode, sign in as the remembered persona if there is none.
   const boot = useCallback(async () => {
@@ -70,16 +79,30 @@ export default function App() {
     try {
       const h = await api.health();
       setProvider(h.llm_provider);
+      // Hosted demo: a first-time visitor sees what this is before landing in an inbox.
+      if (h.public_demo && !seenWelcome()) {
+        markWelcomeSeen();
+        navigate("/welcome", { replace: true });
+        return;
+      }
       if (h.demo_mode) api.users().then(setUsers).catch(() => setUsers([]));
       const s = await api.session();
+      setClaudeLeft(s.claude_left ?? null);
       if (s.user) setMe(s.user);
       else if (s.demo_mode) setMe(await api.demoLogin(rememberedPersona()));
       else throw new ApiError(401, "unauthenticated", "Sign-in is required. Demo mode is off on this server.");
     } catch (e) {
       setAuthError(e as ApiError);
     }
-  }, []);
+  }, [navigate]);
   useEffect(() => { boot(); }, [boot]);
+
+  // Public demo: keep "N Claude runs left" current after each extraction.
+  useEffect(() => {
+    const refresh = () => { api.session().then((s) => setClaudeLeft(s.claude_left ?? null)).catch(() => {}); };
+    window.addEventListener("dh:extracted", refresh);
+    return () => window.removeEventListener("dh:extracted", refresh);
+  }, []);
 
   const switchUser = async (id: string) => {
     try { setMe(await api.demoLogin(id)); } catch (e) { setAuthError(e as ApiError); }
@@ -103,6 +126,7 @@ export default function App() {
         <NavLink to="/" end>Requests</NavLink>
         {canSeeQueue && <NavLink to="/approvals">Approvals</NavLink>}
         {canSeeMetrics && <NavLink to="/monitor">Workflow monitor</NavLink>}
+        <Link to="/welcome">About this demo</Link>
         <div className="nav-foot">
           <label htmlFor="who">Demo persona (signed session)</label>
           <select id="who" className="select" value={me.id} onChange={(e) => switchUser(e.target.value)}>
@@ -113,7 +137,10 @@ export default function App() {
           </select>
           {provider && (
             <span className="provider-badge" title="Extraction provider configured on the server">
-              Extraction: {provider === "mock" ? "mock rules (not an LLM)" : provider}
+              Extraction: {provider === "mock" ? "mock rules (not an LLM)"
+                : provider === "anthropic"
+                  ? (claudeLeft === null ? "Claude" : `Claude, ${claudeLeft} run(s) left for you today, then mock rules`)
+                  : provider}
             </span>
           )}
         </div>
@@ -163,7 +190,7 @@ function Inbox({ me }: { me?: User }) {
             <option value="all">All statuses</option>
             {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
-          {canCreate && <button className="btn btn-primary" onClick={() => setComposing(true)}>New brief</button>}
+          {canCreate && <button className="btn btn-primary" onClick={() => setComposing(true)}>New request</button>}
         </div>
       </div>
 
@@ -177,9 +204,9 @@ function Inbox({ me }: { me?: User }) {
             <div className="empty">
               <strong>{rows.length === 0 ? "No requests yet" : "Nothing with this status"}</strong>
               <span>{rows.length === 0
-                ? (canCreate ? "Paste a client brief to start. Incomplete briefs are fine — the system lists what's missing." : "Switch to a Sales or Analyst identity to create one.")
+                ? (canCreate ? "Paste a client brief to start. Incomplete briefs are fine — the system lists what's missing." : "Switch to the Sales or Analyst persona to create one.")
                 : "Try another filter."}</span>
-              {rows.length === 0 && canCreate && <button className="btn btn-primary" onClick={() => setComposing(true)}>New brief</button>}
+              {rows.length === 0 && canCreate && <button className="btn btn-primary" onClick={() => setComposing(true)}>New request</button>}
             </div>
           ) : (
             <table className="table">
@@ -244,7 +271,7 @@ function Composer({ onClose }: { onClose: () => void }) {
       <div className="sheet-backdrop" onClick={() => !busy && onClose()} />
       <form className="sheet" role="dialog" aria-modal="true" aria-labelledby="composer-title" onSubmit={submit}>
         <div className="card-head">
-          <h2 id="composer-title">New brief</h2>
+          <h2 id="composer-title">New request</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} disabled={busy}>Close</button>
         </div>
         <div className="sheet-body">

@@ -1,5 +1,5 @@
-/* Landing — Quiet Intelligence. Expressive hero, calm content (spec p.13: "marketing landing is
-   cinematic; work screens remain precise"). Uses the app tokens from styles.css. */
+/* Product page (/welcome): larger type and more space than the work screens; uses the app tokens
+   from styles.css. */
 
 .lp { background: var(--pearl); color: var(--ink); overflow-x: clip; }
 .lp a:not(.btn) { color: inherit; }

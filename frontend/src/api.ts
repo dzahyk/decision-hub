@@ -122,7 +122,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
     });
   } catch {
-    throw new ApiError(0, "network", "Can't reach the API. Check that the backend is running.");
+    throw new ApiError(0, "network", "The server did not respond. Please try again in a moment.");
   }
   if (!res.ok) {
     let code = "http_" + res.status;
@@ -145,10 +145,12 @@ const post = <T>(path: string, body?: unknown, headers?: Record<string, string>)
   request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body), headers });
 
 export const api = {
-  health: () => request<{ status: string; llm_provider: string; demo_mode: boolean }>("/v1/health"),
+  health: () =>
+    request<{ status: string; llm_provider: string; demo_mode: boolean; public_demo?: boolean }>("/v1/health"),
   users: () => request<User[]>("/v1/users"),
   me: () => request<User>("/v1/me"),
-  session: () => request<{ user: User | null; demo_mode: boolean }>("/v1/session"),
+  session: () =>
+    request<{ user: User | null; demo_mode: boolean; llm_provider?: string; claude_left?: number }>("/v1/session"),
   demoLogin: async (user_id: string) => {
     const s = await post<{ user: User }>("/v1/auth/demo-login", { user_id });
     rememberPersona(user_id);
@@ -162,7 +164,11 @@ export const api = {
   brief: (id: string) => request<BriefDetail>(`/v1/briefs/${id}`),
   createBrief: (body: { title: string; raw_text: string }, idempotencyKey: string) =>
     post<BriefDetail>("/v1/briefs", { ...body, source: "form" }, { "Idempotency-Key": idempotencyKey }),
-  extract: (id: string) => post<BriefDetail>(`/v1/briefs/${id}/extract`),
+  extract: async (id: string) => {
+    const detail = await post<BriefDetail>(`/v1/briefs/${id}/extract`);
+    window.dispatchEvent(new Event("dh:extracted")); // lets the shell refresh the Claude quota
+    return detail;
+  },
   editFields: (id: string, fields: Record<string, any>) =>
     request<BriefDetail>(`/v1/briefs/${id}/requirements`, { method: "PATCH", body: JSON.stringify({ fields }) }),
   quote: (id: string, discount_pct: string) => post<Quote>(`/v1/briefs/${id}/quotes`, { discount_pct }),
@@ -231,7 +237,7 @@ export const QUOTE_STATUS: Record<QuoteStatus, [string, string]> = {
   approved: ["chip-ok", "Approved"],
   rejected: ["chip-bad", "Rejected"],
   superseded: ["chip-muted", "Superseded"],
-  finalized: ["chip-ok", "Finalized"],
+  finalized: ["chip-ok", "Final proposal sent"],
 };
 
 export const FIELD_LABEL: Record<string, string> = {

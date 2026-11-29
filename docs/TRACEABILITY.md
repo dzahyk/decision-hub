@@ -1,6 +1,6 @@
-# Requirement traceability — updated 2026-11-23 (after the first live Claude evaluation)
+# Requirement traceability — updated 2026-11-29 (inferred-field flag, public-demo guards)
 
-Evidence = automated test name (101 backend tests + Playwright E2E) unless marked "browser" or "eval".
+Evidence = automated test name (110 backend tests + Playwright E2E) unless marked "browser" or "eval".
 
 | Req | What | Code | Evidence | State |
 |---|---|---|---|---|
@@ -9,6 +9,8 @@ Evidence = automated test name (101 backend tests + Playwright E2E) unless marke
 | A-FR-04 | Schema validation | `domain/requirement.py` | `test_malformed_values…`, `test_uat_a03_*` | Done |
 | A-FR-05 | Analyst correction; raw untouched | `edit_requirements` | `test_uat_a04_*` | Done |
 | A-FR-06/07 | Deterministic pricing + policy flags | `domain/pricing.py` | pricing oracle tests, `test_uat_a06_*` | Done |
+| — | An inferred field no analyst has confirmed raises a manager flag (reason required); it never changes the price | `pricing.price_requirement(unconfirmed_fields=…)`, `briefs.unconfirmed_inferred_fields`, `approvals.replay_quote` | `test_unconfirmed_inferred_field_flags_the_quote_for_the_manager`, `test_confirming_inferred_fields_clears_the_flag` | Done (added 2026-11-29; the product page promised it before the code enforced it) |
+| — | Public demo: no admin persona, per-visitor Claude quota with labelled rule-based fallback, periodic reset to sample requests | `app/demo.py`, `api/routes.py` (`extract`, `demo_login`, `/users`, `/session`) | `tests/test_public_demo.py` | Done (in-memory quota per process, keyed by client IP) |
 | A-FR-08 | Manager approve/reject with reason; self-approval blocked | `services/approvals.decide` | `test_flagged_quote_needs_reason…`, `test_uat_a07_*` | Done |
 | A-FR-09 | Final output only from approved revision | `approvals.finalize` | `test_finalize_requires_key_and_approval`, `test_uat_a08_*` | Done |
 | A-FR-10 | Audit: actor, action, before/after, time, request id | `briefs.audit`, `/briefs/{id}/audit` | `test_full_history_reconstructs…`, `test_uat_a09_*` | Done |
@@ -91,3 +93,9 @@ Not started: A-FR-18 property-operations adapter (out of MVP scope by design).
   match). The 12 hand-written hard cases are the discriminating part — read results per category.
 - Name redaction only catches names after a contact cue ("Contact:", "PIC:", "cc"); free-floating names are not
   detected.
+- Public-demo quota lives in process memory, keyed by client IP: it resets when the server restarts and is not
+  shared between instances. The daily budget is checked before each call without a reservation, so concurrent
+  calls can overshoot it by a few cents.
+- The per-visitor quota trusts the client IP that uvicorn derives from `X-Forwarded-For` (`--forwarded-allow-ips='*'`),
+  which a determined visitor can spoof. The hard limit is the global daily budget; once it is spent, the demo keeps
+  working with the labelled rule-based extractor.

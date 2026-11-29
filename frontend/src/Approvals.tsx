@@ -7,7 +7,7 @@ const TABS: { status: QuoteStatus; label: string }[] = [
   { status: "pending_approval", label: "Awaiting decision" },
   { status: "approved", label: "Approved — ready to finalize" },
   { status: "rejected", label: "Rejected" },
-  { status: "finalized", label: "Finalized" },
+  { status: "finalized", label: "Final proposal sent" },
 ];
 
 /** Who has to act next on a quote, in plain words. */

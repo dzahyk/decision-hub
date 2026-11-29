@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
-  api, ApiError, AuditEvent, BriefDetail, dateTime, FIELD_LABEL, FieldValue, humanize, money,
-  NotificationRow, QUOTE_STATUS, RateCard, RequirementSchema, Revision, User,
+  api, ApiError, AuditEvent, BriefDetail, BriefStatus, dateTime, FIELD_LABEL, FieldValue, humanize, money,
+  NotificationRow, QUOTE_STATUS, RateCard, RequirementSchema, Revision, STATUS_LABEL, User,
 } from "./api";
 import { ErrorBanner, StatusChip } from "./App";
 import { nextStep } from "./Approvals";
@@ -584,7 +584,7 @@ function AuditSection({ events }: { events: AuditEvent[] }) {
       case "brief.created": return "Brief received";
       case "requirements.extracted": return `Extraction r${a.revision} by ${a.provider} — ${a.validation}`;
       case "requirements.edited": return `Fields corrected (r${a.revision}): ${Object.keys(a.changes ?? {}).map((k) => FIELD_LABEL[k] ?? k).join(", ")}`;
-      case "brief.status_changed": return `Status → ${humanize(a.status)}`;
+      case "brief.status_changed": return `Status → ${STATUS_LABEL[a.status as BriefStatus] ?? humanize(a.status)}`;
       case "extraction.failed": return `Extraction failed: ${a.message}`;
       case "quote.priced": return `Quote r${a.revision} priced: ${money(a.net_total)} on ${a.rate_card_version}`;
       case "quote.superseded": return `Quote r${e.before?.revision} superseded (${a.reason})`;
