@@ -17,6 +17,10 @@ cost guards and a 60-case evaluation set. Phase 5 added the Overview dashboard, 
 accessibility tests, CI and a single-container Docker image. Phase 6 added the public product page at `/welcome`
 and real-UI screenshots. Build history: [docs/PLAN.md](docs/PLAN.md).
 
+**Demo video (1:54, captions, no audio):** [watch it on the case study](https://dzahyk.github.io/case-decision-hub.html#demo-video).
+It is recorded from the app running locally in public-demo mode with one live Claude call; the numbers in its captions
+(latency, tokens, cost) are read from the screen during that run. See [Recorded demo](#recorded-demo).
+
 All data is synthetic. Rate card numbers are portfolio fixtures, not real prices.
 
 ## What it does, and how
@@ -151,6 +155,19 @@ With `DH_PUBLIC_DEMO=true` (set in `render.yaml`) the app assumes strangers shar
 - A first-time visitor is shown the product page before the inbox.
 
 Tests: `backend/tests/test_public_demo.py`.
+
+## Recorded demo
+
+`frontend/scripts/record-demo.mjs` drives the real UI with Playwright and records a captioned video. It reads the
+screen at every step and words each caption from what is there; it stops if the extraction was not answered by
+Claude, so the video cannot claim a Claude call that did not happen. Run it against a fresh public-demo instance
+with the Claude provider:
+
+```bash
+cd frontend && node scripts/record-demo.mjs ../demo-out   # app on http://localhost:8000 (DEMO_URL to change)
+```
+
+Output: a WebM video, one screenshot per step, a screenshot every 3 s, and `run.json` with the measured values.
 
 ## Evaluation (A-FR-15)
 
