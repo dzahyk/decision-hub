@@ -14,12 +14,20 @@ services:
           property: connectionString
       - key: DH_SESSION_SECRET
         generateValue: true # random, stored by Render; sessions survive restarts
-      - key: DH_LLM_PROVIDER
-        value: mock # switch to "anthropic" and add ANTHROPIC_API_KEY in the dashboard to use Claude
       - key: DH_DEMO_MODE
-        value: "true" # public portfolio demo with synthetic personas
+        value: "true" # synthetic personas, no passwords
+      - key: DH_PUBLIC_DEMO
+        value: "true" # no admin persona, per-visitor Claude quota, periodic reset (app/demo.py)
+      - key: DH_LLM_PROVIDER
+        value: anthropic # without a key the demo answers with the labelled rule-based extractor
+      - key: ANTHROPIC_API_KEY
+        sync: false # Render asks for it when the Blueprint is created; never stored in the repo
       - key: DH_LLM_DAILY_BUDGET_USD
         value: "2"
+      - key: DH_DEMO_CLAUDE_PER_VISITOR
+        value: "3"
+      - key: DH_DEMO_RESET_HOURS
+        value: "12"
 
 databases:
   - name: decision-hub-db

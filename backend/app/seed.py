@@ -42,6 +42,14 @@ def seed(db: Session) -> None:
 
 
 if __name__ == "__main__":
+    from app.config import get_settings
+
     with SessionLocal() as s:
-        seed(s)
-    print("seeded users + rate card", RATE_CARD_V1["version"])
+        if get_settings().public_demo:
+            from app.demo import reset_demo
+
+            reset_demo(s)
+            print("public demo reset: users, rate card", RATE_CARD_V1["version"], "and samples")
+        else:
+            seed(s)
+            print("seeded users + rate card", RATE_CARD_V1["version"])

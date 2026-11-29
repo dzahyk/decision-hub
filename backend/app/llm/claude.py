@@ -16,6 +16,7 @@ The brief text reaching this module is already PII-redacted by the service layer
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 from dataclasses import dataclass, field
@@ -28,6 +29,8 @@ from pydantic import BaseModel, ValidationError
 from app.config import get_settings
 from app.domain.requirement import REQUIRED_FIELDS, FieldValue, Objective, Region, Sector
 from app.llm.base import ExtractionError, ExtractionOutput
+
+log = logging.getLogger(__name__)
 
 PROMPT_VERSION = "extract.claude.v2"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -261,7 +264,8 @@ class ClaudeExtractor:
         except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
             raise ExtractionError("model provider rejected the credentials", error_class="auth") from e
         except anthropic.BadRequestError as e:
-            raise ExtractionError(f"request rejected: {e.message}", error_class="bad_request") from e
+            log.warning("model provider rejected the request: %s", e.message)
+            raise ExtractionError("the model provider rejected the request", error_class="bad_request") from e
         except anthropic.APIStatusError as e:
             self._fail()
             raise ExtractionError(f"provider error {e.status_code}", error_class=f"http_{e.status_code}") from e

@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import demo
 from app.auth import COOKIE_NAME, issue_token, read_token, verify_password
 from app.config import get_settings
 from app.db import get_session
@@ -82,6 +83,17 @@ def request_id(request: Request) -> str:
 
 
 RequestId = Annotated[str, Depends(request_id)]
+
+
+def visitor_key(request: Request) -> str:
+    """Who a public-demo quota belongs to: the client IP (uvicorn runs with --proxy-headers,
+    so behind a host's proxy this is the visitor, not the proxy)."""
+    return request.client.host if request.client else "unknown"
+
+
+def _public_demo_forbids(what: str) -> None:
+    if get_settings().public_demo:
+        raise _err(403, "disabled_in_public_demo", f"{what} is turned off in the public demo")
 
 
 def load_brief(db: Session, brief_id: uuid.UUID, user: User) -> Brief:
@@ -299,7 +311,8 @@ def _detail(db: Session, brief: Brief) -> BriefDetail:
 @router.get("/health")
 def health() -> dict[str, Any]:
     s = get_settings()
-    return {"status": "ok", "llm_provider": s.llm_provider, "demo_mode": s.demo_mode}
+    return {"status": "ok", "llm_provider": s.llm_provider, "demo_mode": s.demo_mode,
+            "public_demo": s.public_demo}
 
 
 def _start_session(response: Response, user: User) -> SessionOut:
@@ -321,6 +334,8 @@ def demo_login(body: DemoLoginIn, db: DB, response: Response):
     user = db.get(User, body.user_id)
     if not user:
         raise _err(404, "unknown_user", "unknown demo user")
+    if user.role == "admin":
+        _public_demo_forbids("the admin persona")
     return _start_session(response, user)
 
 
@@ -342,7 +357,10 @@ def list_users(db: DB):
     """Persona picker for the demo. Disabled when demo mode is off."""
     if not get_settings().demo_mode:
         raise _err(404, "not_found", "not available")
-    return db.scalars(select(User).order_by(User.role, User.id)).all()
+    q = select(User).order_by(User.role, User.id)
+    if get_settings().public_demo:
+        q = q.where(User.role != "admin")
+    return db.scalars(q).all()
 
 
 @router.get("/me", response_model=UserOut)
@@ -352,6 +370,7 @@ def me(user: CurrentUser):
 
 @router.get("/session")
 def session_status(
+    request: Request,
     db: DB,
     authorization: Annotated[str | None, Header()] = None,
     dh_session: Annotated[str | None, Cookie()] = None,
@@ -361,10 +380,15 @@ def session_status(
         user = current_user(db, authorization, dh_session)
     except HTTPException:
         user = None
-    return {
+    s = get_settings()
+    out: dict[str, Any] = {
         "user": UserOut.model_validate(user, from_attributes=True).model_dump() if user else None,
-        "demo_mode": get_settings().demo_mode,
+        "demo_mode": s.demo_mode,
+        "llm_provider": s.llm_provider,
     }
+    if s.public_demo and s.llm_provider != "mock":
+        out["claude_left"] = demo.claude_left(visitor_key(request))
+    return out
 
 
 # ------------------------------------------------------------------ briefs
@@ -409,12 +433,30 @@ def get_brief(brief_id: uuid.UUID, db: DB, user: CurrentUser):
 
 
 @router.post("/briefs/{brief_id}/extract", response_model=BriefDetail)
-def extract(brief_id: uuid.UUID, db: DB, user: CurrentUser, rid: RequestId):
+def extract(brief_id: uuid.UUID, request: Request, db: DB, user: CurrentUser, rid: RequestId):
     require(user, "analyst")
     brief = load_brief(db, brief_id, user)
+    s = get_settings()
+    name = s.llm_provider
+    # Public demo: a few Claude runs per visitor, then the rule-based extractor. The revision
+    # records which provider produced it, so the UI labels the fallback as "not an LLM".
+    if s.public_demo and name != "mock" and not demo.take_claude(visitor_key(request)):
+        name = "mock"
     try:
-        provider = get_provider(get_settings().llm_provider)
-        svc.run_extraction(db, user=user, brief=brief, provider=provider, request_id=rid)
+        try:
+            svc.run_extraction(db, user=user, brief=brief, provider=get_provider(name),
+                               request_id=rid)
+        except (svc.WorkflowError, ExtractionError) as e:
+            # In the public demo a spent budget, a provider error or a missing key must not
+            # leave a visitor stuck: the failure is already audited, and the labelled
+            # rule-based extractor answers instead. Elsewhere the error is shown as it is.
+            recoverable = isinstance(e, ExtractionError) or e.code in (
+                "llm_budget_exhausted", "extraction_failed",
+            )
+            if not (s.public_demo and name != "mock" and recoverable):
+                raise
+            svc.run_extraction(db, user=user, brief=brief, provider=get_provider("mock"),
+                               request_id=rid)
     except ExtractionError as e:  # provider misconfigured: say so, never guess
         raise _err(502, "extraction_failed", str(e)) from e
     except svc.WorkflowError as e:
@@ -606,6 +648,7 @@ class RateCardBody(BaseModel):
 @router.post("/rate-cards", status_code=201)
 def publish_rate_card(body: RateCardBody, db: DB, user: CurrentUser, rid: RequestId):
     require(user, "admin")
+    _public_demo_forbids("publishing a rate card")
     try:
         card = appr.publish_rate_card(db, user=user, data=body.model_dump(), request_id=rid)
     except svc.WorkflowError as e:
@@ -627,6 +670,7 @@ def audit_trail(aggregate_id: str, db: DB, user: CurrentUser):
 @router.post("/admin/outbox/dispatch")
 def dispatch_outbox(db: DB, user: CurrentUser):
     require(user, "admin")
+    _public_demo_forbids("outbox administration")
     r = outbox.dispatch(db)
     return {"sent": r.sent, "retried": r.retried, "failed": r.failed}
 
@@ -634,6 +678,7 @@ def dispatch_outbox(db: DB, user: CurrentUser):
 @router.post("/admin/outbox/{notification_id}/requeue", response_model=NotificationOut)
 def requeue_notification(notification_id: uuid.UUID, db: DB, user: CurrentUser):
     require(user, "admin")
+    _public_demo_forbids("outbox administration")
     try:
         return outbox.requeue(db, notification_id)
     except LookupError as e:

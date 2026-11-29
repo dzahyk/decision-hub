@@ -19,8 +19,8 @@ class Settings(BaseSettings):
                 return "postgresql+psycopg://" + v[len(prefix):]
         return v
 
-    # "mock" needs no credentials. Real providers (Phase 3) read their key from the environment
-    # and are never enabled implicitly.
+    # "mock" needs no credentials. The Claude provider reads its key from the environment
+    # and is never enabled implicitly.
     llm_provider: str = "mock"  # mock | anthropic
     # Claude settings (used only when llm_provider == "anthropic"). The API key is read by the
     # SDK from ANTHROPIC_API_KEY (or an `ant auth login` profile) — never from this file.
@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     # Demo mode lets anyone pick a synthetic persona without a password (portfolio demo).
     # Turn off for anything holding real data.
     demo_mode: bool = True
+    # Public demo (hosted, shared by strangers): no admin persona, a per-visitor Claude quota
+    # with a rule-based fallback, and periodic data resets back to sample requests (app/demo.py).
+    public_demo: bool = False
+    demo_claude_per_visitor: int = 3  # Claude extractions per visitor (client IP) per 24 h
+    demo_reset_hours: float = 12.0  # 0 = reset only on start
 
     # Outbox
     outbox_max_attempts: int = 3

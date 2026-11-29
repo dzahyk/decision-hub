@@ -1,4 +1,5 @@
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -9,8 +10,21 @@ from fastapi.staticfiles import StaticFiles
 from app.api.routes import router
 from app.config import get_settings
 
-app = FastAPI(title="Decision Hub API", version="0.5.0")
 settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # The hosted demo resets its shared data on a timer (the start-up reset runs in app.seed).
+    if settings.public_demo:
+        from app.db import SessionLocal
+        from app.demo import start_reset_loop
+
+        start_reset_loop(SessionLocal)
+    yield
+
+
+app = FastAPI(title="Decision Hub API", version="0.6.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
